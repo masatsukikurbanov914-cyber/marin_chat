@@ -1,0 +1,313 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Marin Chat (2D)</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <style>
+    :root {
+      --bg: var(--tg-theme-bg-color, #121214);
+      --surface: var(--tg-theme-secondary-bg-color, #1e1e24);
+      --text: var(--tg-theme-text-color, #f4f4f6);
+      --muted: var(--tg-theme-hint-color, #9b9ba4);
+      --accent: var(--tg-theme-button-color, #6c5ce7);
+      --accent-text: var(--tg-theme-button-text-color, #ffffff);
+      --border: rgba(255, 255, 255, 0.08);
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      height: 100dvh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    /* Yuqori qism: 2D qahramon sahnasi */
+    .stage {
+      position: relative;
+      flex: 1.15;
+      display: flex;
+      align-items: flex-end;
+      justify-content: center;
+      background: radial-gradient(circle at 50% 35%, #2a2a38 0%, var(--bg) 75%);
+      overflow: hidden;
+      padding: 12px 16px 0;
+    }
+
+    .character-img {
+      max-height: 94%;
+      max-width: 92%;
+      object-fit: contain;
+      transition: opacity 0.25s ease, transform 0.25s ease;
+      opacity: 1;
+      transform: translateY(0);
+      user-select: none;
+      -webkit-user-drag: none;
+    }
+
+    .character-img.switching {
+      opacity: 0;
+      transform: translateY(6px);
+    }
+
+    .emotion-badge {
+      position: absolute;
+      top: 12px;
+      left: 12px;
+      background: rgba(0, 0, 0, 0.45);
+      backdrop-filter: blur(6px);
+      border: 1px solid var(--border);
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      color: var(--text);
+    }
+
+    /* Test tugmalari (keyin o'chirib tashlashingiz mumkin) */
+    .debug-bar {
+      position: absolute;
+      top: 12px;
+      right: 12px;
+      display: flex;
+      gap: 4px;
+    }
+
+    .debug-btn {
+      background: rgba(0, 0, 0, 0.45);
+      border: 1px solid var(--border);
+      color: var(--text);
+      font-size: 11px;
+      padding: 4px 7px;
+      border-radius: 8px;
+      cursor: pointer;
+    }
+
+    .debug-btn.active {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: var(--accent-text);
+    }
+
+    /* Pastki qism: Chat oynasi */
+    .chat-panel {
+      flex: 0.95;
+      background: var(--surface);
+      border-top: 1px solid var(--border);
+      border-radius: 20px 20px 0 0;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    .messages {
+      flex: 1;
+      overflow-y: auto;
+      padding: 14px 14px 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .msg {
+      max-width: 82%;
+      padding: 9px 13px;
+      border-radius: 14px;
+      font-size: 14px;
+      line-height: 1.4;
+      word-wrap: break-word;
+    }
+
+    .msg.bot {
+      align-self: flex-start;
+      background: rgba(255, 255, 255, 0.08);
+      border-bottom-left-radius: 4px;
+    }
+
+    .msg.user {
+      align-self: flex-end;
+      background: var(--accent);
+      color: var(--accent-text);
+      border-bottom-right-radius: 4px;
+    }
+
+    .input-row {
+      display: flex;
+      gap: 8px;
+      padding: 10px 12px calc(10px + env(safe-area-inset-bottom));
+      border-top: 1px solid var(--border);
+      background: var(--surface);
+    }
+
+    .input-row input {
+      flex: 1;
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 10px 14px;
+      border-radius: 12px;
+      font-size: 14px;
+      outline: none;
+    }
+
+    .input-row input::placeholder {
+      color: var(--muted);
+    }
+
+    .input-row button {
+      background: var(--accent);
+      color: var(--accent-text);
+      border: none;
+      padding: 0 16px;
+      border-radius: 12px;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .input-row button:disabled {
+      opacity: 0.5;
+    }
+  </style>
+</head>
+<body>
+
+  <div class="stage">
+    <div class="emotion-badge" id="emotionBadge">neutral</div>
+
+    <div class="debug-bar" id="debugBar">
+      <button class="debug-btn active" data-emo="neutral">neutral</button>
+      <button class="debug-btn" data-emo="angry">angry</button>
+      <button class="debug-btn" data-emo="happy">happy</button>
+      <button class="debug-btn" data-emo="blush">blush</button>
+    </div>
+
+    <img id="charImg" class="character-img" alt="Marin" />
+  </div>
+
+  <div class="chat-panel">
+    <div class="messages" id="messages"></div>
+    <form class="input-row" id="chatForm">
+      <input type="text" id="msgInput" placeholder="Biror nima yozing..." autocomplete="off" />
+      <button type="submit" id="sendBtn">Yuborish</button>
+    </form>
+  </div>
+
+  <script>
+    // Telegram WebApp ni ishga tushirish
+    const tg = window.Telegram?.WebApp;
+    if (tg) {
+      tg.ready();
+      tg.expand();
+    }
+
+    // marin_chat/img/ ichidagi PNG fayllar
+    const SPRITES = {
+      neutral: "./img/neutral.png",
+      angry:   "./img/angry.png",
+      happy:   "./img/happy.png",
+      blush:   "./img/blush.png"
+    };
+
+    const charImg = document.getElementById("charImg");
+    const emotionBadge = document.getElementById("emotionBadge");
+    const messagesEl = document.getElementById("messages");
+    const chatForm = document.getElementById("chatForm");
+    const msgInput = document.getElementById("msgInput");
+    const sendBtn = document.getElementById("sendBtn");
+    const debugBar = document.getElementById("debugBar");
+
+    let currentEmotion = "neutral";
+
+    // Rasmlarni oldindan yuklab qo'yish (qotmasligi uchun)
+    Object.values(SPRITES).forEach(src => {
+      const img = new Image();
+      img.src = src;
+    });
+
+    function setEmotion(emotion) {
+      const next = SPRITES[emotion] ? emotion : "neutral";
+      if (next === currentEmotion && charImg.src) return;
+
+      currentEmotion = next;
+      emotionBadge.textContent = next;
+
+      debugBar.querySelectorAll(".debug-btn").forEach(btn => {
+        btn.classList.toggle("active", btn.dataset.emo === next);
+      });
+
+      charImg.classList.add("switching");
+      setTimeout(() => {
+        charImg.src = SPRITES[next];
+        charImg.classList.remove("switching");
+      }, 150);
+    }
+
+    function addMessage(text, role = "bot") {
+      const div = document.createElement("div");
+      div.className = `msg ${role}`;
+      div.textContent = text;
+      messagesEl.appendChild(div);
+      messagesEl.scrollTop = messagesEl.scrollHeight;
+    }
+
+    // Backend API bo'lmaganda lokal test uchun oddiy javob beruvchi
+    // Keyin bu joyga fetch('/api/chat', ...) qo'yiladi
+    async function sendToBackend(text) {
+      const t = text.toLowerCase();
+      await new Promise(r => setTimeout(r, 350));
+
+      if (t.includes("kech") || t.includes("xato") || t.includes("yoq") || t.includes("jaxl")) {
+        return { reply: "Hmph! Nega shunaqa deyapsan?!", emotion: "angry" };
+      }
+      if (t.includes("zo'r") || t.includes("rahmat") || t.includes("salom") || t.includes("yaxshi")) {
+        return { reply: "Ehe, shunaqa gaplaring yoqadi!", emotion: "happy" };
+      }
+      if (t.includes("chiroyli") || t.includes("sev") || t.includes("tush")) {
+        return { reply: "N-nimalar deyapsan... birdaniga...", emotion: "blush" };
+      }
+      return { reply: "Tushundim, davom et-chi.", emotion: "neutral" };
+    }
+
+    debugBar.addEventListener("click", (e) => {
+      const btn = e.target.closest(".debug-btn");
+      if (!btn) return;
+      setEmotion(btn.dataset.emo);
+    });
+
+    chatForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const text = msgInput.value.trim();
+      if (!text) return;
+
+      msgInput.value = "";
+      sendBtn.disabled = true;
+      addMessage(text, "user");
+
+      try {
+        const data = await sendToBackend(text);
+        setEmotion(data.emotion);
+        addMessage(data.reply, "bot");
+      } catch (err) {
+        addMessage("Xatolik yuz berdi, qayta urinib ko'ring.", "bot");
+      } finally {
+        sendBtn.disabled = false;
+        msgInput.focus();
+      }
+    });
+
+    // Boshlang'ich holat
+    charImg.src = SPRITES.neutral;
+    addMessage("Salom! Sinab ko'rish uchun 'kech', 'zo'r' yoki 'chiroyli' deb yozib ko'r.", "bot");
+  </script>
+</body>
+</html>
